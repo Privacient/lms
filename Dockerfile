@@ -34,6 +34,10 @@ WORKDIR /var/www/html
 
 COPY . /var/www/html/
 
+# config.php is env-driven (see docker/config.docker.php), so it can be generated
+# at build time. Every container, including cron, then has it from the start.
+RUN cp docker/config.docker.php config.php
+
 RUN chown -R www-data:www-data /var/www/html \
     && chmod +x /var/www/html/docker/entrypoint.sh
 

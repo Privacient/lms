@@ -6,3 +6,9 @@ npm-shrinkwrap.json
 **/.DS_Store
 *.md
 !README.md
+
+# Secrets and local-only files must never be baked into an image.
+.env
+.env.*
+!.env.example
+.local-admin-password.txt
