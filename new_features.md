@@ -445,7 +445,7 @@ next request.
 
 **Type:** New feature (also fixes a data-retention gap)
 
-**Why:** Deleting a team member in the ItelliPhish console warned that their
+**Why:** Deleting a team member in the Cyberurge console warned that their
 data would be removed "from everywhere, including … the Learning Platform", but
 nothing ever reached the LMS. The Moodle account, its course enrolments,
 grades and completions all stayed behind.
