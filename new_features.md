@@ -6,6 +6,83 @@ changed, why, the files touched, and anything that must be run to deploy it.
 
 ---
 
+## 2026-12-08 — Security: Content Hub files, launch-link lifetime, version disclosure
+
+**Type:** Security fix (pre-VAPT review, 8 Dec 2026). No change for learners or
+for the console.
+
+**Why:**
+- **Content Hub files were readable across companies.** The authenticated-user
+  role held `local/privacient:viewcontent`, so any logged-in learner of any
+  company could fetch any item through
+  `/pluginfile.php/1/local_privacient/content/<id>/<filename>`, and an
+  uploaded `.html` item rendered on the LMS origin. Learners never use this
+  file area (they play material through course activities, and the portal
+  fetches posters through the console's web-service account). Listed as fixed
+  on 22 Sep, but the capability was never changed.
+- **Launch links still lasted 7 days.** The 22 Sep fix lowered the code's
+  fallback to one day, but the setting's one-week default had already been
+  written to config at upgrade, so the fallback never applied. The portal
+  mints a link when the learner presses Start and redirects at once, so a day
+  is ample.
+- **Version disclosure.** The docroot served `lib/UPGRADING.md` (exact Moodle
+  version), `admin/environment.xml`, about 900 `upgrade.txt`/readme files,
+  `behat.yml.dist`, test fixtures and dot-files (a `.DS_Store` sits in
+  `public/`). Apache also sent its version and OS in the `Server` header and on
+  error pages.
+
+**What changed:**
+- `db/access.php`: `viewcontent` is granted to the manager archetype only.
+- `db/upgrade.php` (step 2026120801):
+  - first grants `viewcontent` explicitly to every role that has
+    `managecontent` (the `privacientws` web-service role, managers), so the
+    console keeps listing and serving items whatever an older setup gave it;
+  - then removes `viewcontent` from the user-archetype roles and the default
+    authenticated-user role;
+  - lowers a stored `launchttl` that is still the old default (604800) to
+    86400. A value an administrator set on purpose is left alone.
+- `db/settings.php`: `launchttl` default is now 86400 (one day).
+- `docker/apache-lms.conf` and `docker/apache-moodle.conf` (keep in step):
+  `ServerTokens Prod`, `ServerSignature Off`, and `RedirectMatch 404` rules for
+  Moodle's recommended list of developer files and dot-files. The rules never
+  apply to `pluginfile.php`, `draftfile.php`, `tokenpluginfile.php` or
+  `file.php` paths (uploaded course files keep their names, e.g.
+  `readme.pdf`), nor to `/.well-known/`. Checked against the whole docroot:
+  the only web assets they hide are test fixtures, package metadata and the
+  SimpleSAMLphp library under `.extlib`, which is served only through
+  `/auth/iomadsaml2/sp/`.
+- `version.php`: 2026120801, release 1.23.2.
+
+**Deploy:**
+1. Version bump: run the CLI upgrade (`php admin/cli/upgrade.php
+   --non-interactive`) inside the `lms` container, then purge caches.
+2. Apache: `apache-lms.conf` is bind-mounted, `apache-moodle.conf` is baked
+   into the image. Run `apachectl configtest` in the container, then restart
+   it (the compose mount) or rebuild the image (the baked file).
+3. Check: `/lib/UPGRADING.md` and `/admin/environment.xml` answer 404; the
+   `Server` header is just `Apache`; a learner opening a Content Hub
+   `pluginfile.php` URL gets "access denied"; the console's Content Hub still
+   lists items and shows posters; a learner can still start a course from the
+   portal.
+
+**Applied locally (2026-12-08):** yes. The CLI upgrade took `local_privacient`
+from 2026092403 to 2026120801. Before the upgrade, the plugin manager still
+showed the old cached version, while `--is-pending` correctly said an upgrade
+was due; the upgrade itself resets that. Verified:
+- `viewcontent` left `user`; `manager` and `privacientws` kept it.
+- `apachectl configtest` passes and the `Server` header is `Apache`.
+- `lib/UPGRADING.md`, `lib/upgrade.txt`, `thirdpartylibs.xml`, `install.xml`,
+  Behat files and dot-files return Apache's 404, even though they exist.
+- Login-page assets and `theme/yui_combo.php` still load.
+- From the console: the Content Hub list, file download and poster
+  upload/fetch/remove all work.
+- A learner's portal launch link opens the SCORM player, and all 48 files of
+  that package load through `pluginfile.php`.
+
+Run it on staging first all the same.
+
+---
+
 ## 2026-11-03 — Fix: portal SAML sign-in signed in the previous person
 
 **Type:** Bug fix (security)

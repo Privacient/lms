@@ -30,8 +30,8 @@ if ($hassiteconfig) {
     $settings->add(new admin_setting_configtext(
         'local_privacient/launchttl',
         'Launch link lifetime (seconds)',
-        'How long a learner launch link stays valid. Default one week.',
-        604800,
+        'How long a learner launch link stays valid. Default one day. The portal mints a link when the learner presses Start and uses it at once.',
+        86400,
         PARAM_INT
     ));
 
