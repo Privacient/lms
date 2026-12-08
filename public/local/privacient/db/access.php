@@ -16,10 +16,12 @@ $capabilities = [
         'contextlevel' => CONTEXT_SYSTEM,
         'archetypes' => ['manager' => CAP_ALLOW],
     ],
-    // Browse and download it.
+    // Browse and download it. Only the console's web-service account (and
+    // managers) need this: learners play material through course activities,
+    // never through this file area, and every company's files live in it.
     'local/privacient:viewcontent' => [
         'captype' => 'read',
         'contextlevel' => CONTEXT_SYSTEM,
-        'archetypes' => ['manager' => CAP_ALLOW, 'user' => CAP_ALLOW],
+        'archetypes' => ['manager' => CAP_ALLOW],
     ],
 ];

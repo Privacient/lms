@@ -9,7 +9,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 function xmldb_local_privacient_upgrade($oldversion) {
-    global $DB;
+    global $CFG, $DB;
     $dbman = $DB->get_manager();
 
     if ($oldversion < 2026091004) {
@@ -160,6 +160,50 @@ function xmldb_local_privacient_upgrade($oldversion) {
             }
         }
         upgrade_plugin_savepoint(true, 2026092201, 'local', 'privacient');
+    }
+
+    if ($oldversion < 2026120801) {
+        $syscontext = context_system::instance();
+
+        // Content Hub files: every logged-in learner of every company could
+        // fetch any item through pluginfile.php, because the authenticated-user
+        // role held viewcontent. Learners never use this file area (they play
+        // material through course activities); only the console's web-service
+        // account does.
+        //
+        // First make sure every role that manages content can still view it,
+        // whatever an older setup gave it, so the console keeps listing and
+        // serving items. Then take the capability away from the user roles.
+        $keep = [];
+        $managers = $DB->get_records('role_capabilities', [
+            'capability' => 'local/privacient:managecontent',
+            'contextid' => $syscontext->id,
+            'permission' => CAP_ALLOW,
+        ]);
+        foreach ($managers as $rc) {
+            $keep[(int) $rc->roleid] = true;
+            assign_capability('local/privacient:viewcontent', CAP_ALLOW, $rc->roleid, $syscontext->id, true);
+        }
+        $userroles = get_archetype_roles('user');
+        if (!empty($CFG->defaultuserroleid)) {
+            $userroles[$CFG->defaultuserroleid] = (object) ['id' => $CFG->defaultuserroleid];
+        }
+        foreach ($userroles as $role) {
+            if (empty($keep[(int) $role->id])) {
+                unassign_capability('local/privacient:viewcontent', $role->id, $syscontext->id);
+            }
+        }
+
+        // Launch links: the one-day lifetime never took effect, because the
+        // setting's old one-week default had already been written to config
+        // and the code's fallback only applies when nothing is stored. Lower a
+        // stored value that is still that old default; leave anything an
+        // administrator chose on purpose.
+        if ((int) get_config('local_privacient', 'launchttl') === 604800) {
+            set_config('launchttl', 86400, 'local_privacient');
+        }
+
+        upgrade_plugin_savepoint(true, 2026120801, 'local', 'privacient');
     }
 
     return true;
