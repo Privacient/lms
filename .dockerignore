@@ -6,3 +6,9 @@ npm-shrinkwrap.json
 **/.DS_Store
 *.md
 !README.md
+
+# Secrets: never baked into the image (the docroot is public/, but the file
+# would still sit in every image layer and registry copy).
+.env
+.env.*
+!.env.example
