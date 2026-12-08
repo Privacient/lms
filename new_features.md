@@ -6,6 +6,39 @@ changed, why, the files touched, and anything that must be run to deploy it.
 
 ---
 
+## 2026-12-08 — Security: portal sign-in return address; `.env` kept out of the image
+
+**Type:** Security fix (pre-VAPT review, 8 Dec 2026, table 4). No change for
+learners or for the console.
+
+**Why:**
+- **`portal_sso.php` checked the return address's host but not its path**
+  (a Sept item, never fixed). The page sends a signed identity hand-off to the
+  return address, so any page on the portal could be named to receive it,
+  instead of only the SAML callback.
+- **`.env` would be baked into the image.** `COPY . /var/www/html/` copied it
+  in, and `.dockerignore` did not exclude it. It is not web-served (the docroot
+  is `public/`), but it would sit in every image layer and registry copy.
+
+**What changed:**
+- `public/local/privacient/portal_sso.php`: the return address must be
+  `<portal origin>[/base path]/api/portal/auth/saml/callback/`, with no query,
+  fragment or user info, on top of the existing scheme/host/port match. The
+  portal (`app/api/portal/auth/start`) and the plugin's own fallback
+  (`saml_sp::frontend_callback_url`) both send exactly that, and the `/frontend`
+  base path used in dev is allowed.
+- `.dockerignore`: `.env` and `.env.*` (except `.env.example`) excluded.
+
+**Deploy:** nothing to run. `portal_sso.php` is bind-mounted, so the running
+container picks it up at once; `.dockerignore` applies to the next image build.
+`.env` is still tracked in git (it is already in `.gitignore`); untracking it is
+a separate step, see `SECURITY_REVIEW_2026-12-08.md`.
+
+**Test:** sign in through the portal with SAML (learner of a company with an
+IdP): it should land on the portal signed in, as before.
+
+---
+
 ## 2026-12-08 — Security: Content Hub files, launch-link lifetime, version disclosure
 
 **Type:** Security fix (pre-VAPT review, 8 Dec 2026). No change for learners or

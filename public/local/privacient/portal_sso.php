@@ -93,14 +93,21 @@ if ($return === '') {
     $return = \local_privacient\saml_sp::frontend_callback_url($portal);
 }
 
-// The return address must belong to the configured portal. Without this the
-// page would forward a signed identity assertion to any host a caller names.
+// The return address must be the configured portal's SAML callback. Without
+// the host check the page would forward a signed identity assertion to any
+// host a caller names; without the path check, to any page on the portal
+// (one that echoes its query, or a logged URL). The portal may sit under a
+// base path (`/frontend` in dev), so only the ending is fixed.
 $portalparts = parse_url($portal);
 $returnparts = $return !== '' ? parse_url($return) : null;
 if (!$returnparts
     || ($returnparts['scheme'] ?? '') !== ($portalparts['scheme'] ?? '')
     || ($returnparts['host'] ?? '') !== ($portalparts['host'] ?? '')
-    || ($returnparts['port'] ?? null) !== ($portalparts['port'] ?? null)) {
+    || ($returnparts['port'] ?? null) !== ($portalparts['port'] ?? null)
+    || isset($returnparts['user']) || isset($returnparts['pass'])
+    || isset($returnparts['query']) || isset($returnparts['fragment'])
+    || !preg_match('#^(?:/[A-Za-z0-9_-]+)*/api/portal/auth/saml/callback/?$#D',
+        (string) ($returnparts['path'] ?? ''))) {
     throw new moodle_exception(
         'invalidarguments', 'error', '', null,
         'Return address does not belong to the configured learner portal'
