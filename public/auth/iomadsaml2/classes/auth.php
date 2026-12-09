@@ -50,6 +50,18 @@ require_once(__DIR__.'/../locallib.php');
  */
 class auth extends \auth_plugin_base {
     /**
+     * SimpleSAMLphp config key config/config.php sets: the company whose IdP
+     * metadata alone is loaded for this request, or 0 for every company's.
+     */
+    public const METADATA_SCOPE_CONFIG_KEY = 'privacient.metadatacompanyid';
+
+    /**
+     * SP session auth-data key {@see \local_privacient\saml_scope_filter}
+     * copies that value to while the ACS processes a response.
+     */
+    public const METADATA_SCOPE_AUTHDATA_KEY = 'privacient:metadatacompanyid';
+
+    /**
      * @var array $metadataentities List of configured active IdPs.
      */
     public $metadataentities = [];
@@ -121,6 +133,14 @@ class auth extends \auth_plugin_base {
     protected $postfix = '';
 
     /**
+     * The company whose IdPs alone are in {@see self::$metadataentities}, or 0
+     * when they are every company's (no company bound to this request).
+     *
+     * @var int
+     */
+    public $idpcompanyid = 0;
+
+    /**
      * Constructor.
      */
     public function __construct() {
@@ -180,6 +200,7 @@ class auth extends \auth_plugin_base {
         // company in session. Load every active IdP in that case so the
         // assertion Issuer can still be resolved.
         if ($companyid > 0) {
+            $this->idpcompanyid = (int) $companyid;
             $idpentities = $DB->get_records('auth_iomadsaml2_idps', ['activeidp' => 1, 'companyid' => $companyid]);
         } else {
             $idpentities = $DB->get_records('auth_iomadsaml2_idps', ['activeidp' => 1]);
@@ -280,6 +301,139 @@ class auth extends \auth_plugin_base {
         }
 
         return $this->get_file($filename);
+    }
+
+    /**
+     * The metadata file a company's IdP row was saved to, or null if missing.
+     *
+     * Unlike {@see self::get_file_idp_metadata_file()} this never falls back to
+     * another company's file. setting_idpmetadata writes a company's IdPs to
+     * md5(url)_{companyid}.idp.xml and site-level IdPs (company 0) to
+     * md5(url).idp.xml. Every pasted-XML IdP has the url 'xml', so a fallback
+     * across companies would hand SimpleSAMLphp one tenant's certificate for
+     * another tenant's IdP. Use this for anything that verifies a signature.
+     *
+     * @param string $url The row's metadataurl.
+     * @param int $companyid The row's companyid.
+     * @return string|null
+     */
+    public function company_idp_metadata_file(string $url, int $companyid): ?string {
+        $postfix = $companyid > 0 ? "_{$companyid}" : '';
+        $file = $this->get_saml2_directory() . '/' . md5($url) . $postfix . '.idp.xml';
+        if (!is_readable($file)) {
+            $this->log(__FUNCTION__ . " no metadata file for company $companyid: " . basename($file));
+            return null;
+        }
+        return $file;
+    }
+
+    /**
+     * The IdP row whose metadata verified the assertion in this SP session.
+     *
+     * Both facts come from the SimpleSAMLphp session, which only the ACS
+     * writes: the issuer it checked the signature for (`saml:sp:IdP`) and the
+     * company whose metadata alone was loaded when it did (stamped by
+     * {@see \local_privacient\saml_scope_filter}). Nothing the browser sends
+     * is consulted.
+     * `$SESSION->iomadsaml2idp` in particular is set from `?idp=` and only says
+     * where a login was routed, not who answered.
+     *
+     * - Bound ACS (one company's metadata loaded): the issuer must be an
+     *   active IdP of that company.
+     * - Unbound ACS (every active company's metadata loaded): the issuer's
+     *   entity ID must be registered by exactly one company, active or not,
+     *   since any of their files could have been the one that matched.
+     *
+     * @return array{0: stdClass|null, 1: string} The active IdP row, or null,
+     *         and the reason it is null (for the log).
+     */
+    protected function resolve_verified_idp(): array {
+        global $DB;
+
+        $ssp = new \SimpleSAML\Auth\Simple($this->spname);
+        if (!$ssp->isAuthenticated()) {
+            return [null, 'no SP session'];
+        }
+        $issuer = (string) $ssp->getAuthData('saml:sp:IdP');
+        $scope = $ssp->getAuthData(self::METADATA_SCOPE_AUTHDATA_KEY);
+        if ($issuer === '') {
+            return [null, 'no verified issuer in the SP session'];
+        }
+        if ($scope === null) {
+            // A session from before the scope was recorded, or a response that
+            // did not come through the SP ACS. Its metadata scope is unknown.
+            return [null, "no metadata scope recorded for issuer $issuer"];
+        }
+        $scope = (int) $scope;
+
+        // The column's collation is case-insensitive, so this also returns
+        // case variants. They count towards ambiguity (refusing more, never
+        // less); only an exact match is ever accepted.
+        $rows = $DB->get_records('auth_iomadsaml2_idps', ['entityid' => $issuer], 'id ASC');
+        $exact = static function($row) use ($issuer): bool {
+            return (string) $row->entityid === $issuer && !empty($row->activeidp);
+        };
+
+        if ($scope > 0) {
+            foreach ($rows as $row) {
+                if ((int) $row->companyid === $scope && $exact($row)) {
+                    return [$row, ''];
+                }
+            }
+            return [null, "issuer $issuer is not an active IdP of company $scope"];
+        }
+
+        $companies = array_unique(array_map(static function($row) {
+            return (int) $row->companyid;
+        }, $rows));
+        if (count($companies) !== 1) {
+            return [null, 'issuer ' . $issuer . ' is registered by ' . count($companies)
+                . ' companies; it can only sign in through a company ACS URL'];
+        }
+        foreach ($rows as $row) {
+            if ($exact($row)) {
+                return [$row, ''];
+            }
+        }
+        return [null, "issuer $issuer is not an active IdP"];
+    }
+
+    /**
+     * Refuse a SAML login without leaving the SP session behind.
+     *
+     * The refused assertion would otherwise stay valid in the SP session, and
+     * the next attempt would replay it from requireAuth() without asking the
+     * IdP again, failing the same way until the session expired.
+     *
+     * @param stdClass|null $user The matched Moodle user, if any.
+     * @param string $uid The asserted identifier.
+     * @param string $reason Logged only.
+     */
+    protected function refuse_saml_login(?stdClass $user, string $uid, string $reason) {
+        $eventdata = [
+            'other' => [
+                'username' => $user->username ?? $uid,
+                'reason' => AUTH_LOGIN_UNAUTHORISED,
+            ],
+        ];
+        if (!empty($user->id)) {
+            $eventdata['userid'] = $user->id;
+        }
+        \core\event\user_login_failed::create($eventdata)->trigger();
+
+        // Always logged, not only in debug mode: this is the line to look for
+        // when an organisation's sign-in stops working. The asserted address
+        // is in the login-failed event, not here.
+        // @codingStandardsIgnoreLine
+        error_log("auth_iomadsaml2: refused SAML login: $reason");
+
+        try {
+            \SimpleSAML\Session::getSessionFromRequest()->doLogout($this->spname);
+        } catch (\Throwable $e) {
+            $this->log(__FUNCTION__ . ' could not clear the SP session: ' . $e->getMessage());
+        }
+
+        $this->error_page(get_string('wrongauth', 'auth_iomadsaml2', $uid));
     }
 
     /**
@@ -750,6 +904,14 @@ class auth extends \auth_plugin_base {
     public function saml_login_complete($attributes) {
         global $CFG, $USER, $SESSION;
 
+        // The IdP that actually signed this assertion, from the SP session.
+        // Resolved before any user is looked up or created, so a refused
+        // assertion can never auto-create an account.
+        [$verifiedidp, $refusal] = $this->resolve_verified_idp();
+        if ($verifiedidp === null) {
+            $this->refuse_saml_login(null, 'unknown', $refusal);
+        }
+
         if ($this->config->attrsimple) {
             $attributes = $this->simplify_attr($attributes);
         }
@@ -894,39 +1056,26 @@ class auth extends \auth_plugin_base {
         // learners. Without this, a tenant admin who controls their company's
         // IdP could assert any address — including the site admin's or another
         // tenant's learner's — and be logged in as them, because the lookup
-        // above is site-wide. Determine the company this login flow belongs to
-        // (from the IdP that issued it first, then the SP token on the request,
-        // then the company bound in session) and refuse unless the resolved
-        // user is a non-suspended plain learner of it. Fail closed if the flow
-        // company cannot be determined.
-        if (class_exists(\local_privacient\learner::class)) {
-            $flowcompanyid = 0;
-            if (!empty($SESSION->iomadsaml2idp)
-                    && isset($this->metadataentities[$SESSION->iomadsaml2idp])) {
-                $flowcompanyid = (int) ($this->metadataentities[$SESSION->iomadsaml2idp]->companyid ?? 0);
-            }
-            if ($flowcompanyid <= 0 && class_exists(\local_privacient\saml_sp::class)) {
-                $flowcompanyid = (int) \local_privacient\saml_sp::company_id_from_request();
-            }
-            if ($flowcompanyid <= 0 && !empty($SESSION->currenteditingcompany)) {
-                $flowcompanyid = (int) $SESSION->currenteditingcompany;
-            }
-
-            if ($flowcompanyid <= 0
-                    || !\local_privacient\learner::is_company_learner($user, $flowcompanyid)) {
-                $event = \core\event\user_login_failed::create([
-                    'userid' => $user->id,
-                    'other' => [
-                        'username' => $user->username,
-                        'reason' => AUTH_LOGIN_UNAUTHORISED,
-                    ],
-                ]);
-                $event->trigger();
-
-                $this->log(__FUNCTION__ . " user $uid is not a learner of company $flowcompanyid");
-                $this->error_page(get_string('wrongauth', 'auth_iomadsaml2', $uid));
-            }
+        // above is site-wide.
+        //
+        // The company is the one whose IdP signed the assertion (resolved
+        // above from the SP session), never the IdP the session picked:
+        // `?idp=` and the session's company only route a login, and an
+        // assertion from any loaded IdP is accepted for any route (unsolicited
+        // or with a mismatched InResponseTo). Site-level IdPs (company 0) sign
+        // no one in.
+        $flowcompanyid = (int) $verifiedidp->companyid;
+        if ($flowcompanyid <= 0) {
+            $this->refuse_saml_login($user, $uid, "issuer {$verifiedidp->entityid} is a site-level IdP");
         }
+        if (class_exists(\local_privacient\learner::class)
+                && !\local_privacient\learner::is_company_learner($user, $flowcompanyid)) {
+            $this->refuse_saml_login($user, $uid, "user {$user->id} is not a learner of company $flowcompanyid"
+                . " (issuer {$verifiedidp->entityid})");
+        }
+
+        // Single logout and "remember IdP" should use the IdP that answered.
+        $SESSION->iomadsaml2idp = md5($verifiedidp->entityid);
 
         if (!$this->config->anyauth && $user->auth != 'iomadsaml2') {
             $event = \core\event\user_login_failed::create([
@@ -962,8 +1111,10 @@ class auth extends \auth_plugin_base {
         // this now. We cannot query the IdP at any time.
         $this->update_user_profile_fields($user, $attributes, $newuser);
 
-        // If admin has been set for this IdP we make the user an admin.
-        if (!empty($SESSION->iomadsaml2idp) && $this->metadataentities[$SESSION->iomadsaml2idp]->adminidp) {
+        // If admin has been set for this IdP we make the user an admin. The
+        // verified IdP's flag, not the session pick's: `?idp=` naming an admin
+        // IdP must not promote someone another IdP signed in.
+        if (!empty($verifiedidp->adminidp)) {
             $admins = explode(',', $CFG->siteadmins);
             if (!in_array($user->id, $admins)) {
                 $admins[] = $user->id;

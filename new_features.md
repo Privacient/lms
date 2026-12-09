@@ -6,6 +6,94 @@ changed, why, the files touched, and anything that must be run to deploy it.
 
 ---
 
+## 2026-12-09 — Security: SAML sign-in trusts the IdP that signed, not the one the browser picked
+
+**Type:** Security fix (pre-VAPT review, 8 Dec 2026, item #7, High). No change
+for learners or the console when each company has its own IdP and signs in
+through the portal.
+
+**Why:** `saml_login_complete()` took the company from
+`$SESSION->iomadsaml2idp`, which `login.php?idp=` sets from the URL.
+SimpleSAMLphp accepts a response from any IdP whose metadata is loaded, whether
+unsolicited or answering another IdP's AuthnRequest (it only logs a warning).
+So a tenant admin who controls their company's IdP could pick another company
+with `?idp=`, assert that company's learner, and be signed in as them. The
+metadata loader made it worse:
+- Every pasted-XML IdP has the same file hash (`md5('xml')`), and the loader
+  fell back to any company's file.
+- With no active IdP in scope, it loaded every `*.idp.xml` on disk, orphans
+  included.
+
+So one tenant's metadata, declaring another tenant's IdP entity ID with its
+own certificate, could verify the assertion. Reproduced locally before the
+fix: company C, using its own key and declaring company A's entity ID, picked
+B and signed in as B's learner.
+
+**What changed:**
+- `public/auth/iomadsaml2/classes/auth.php`:
+  - New `resolve_verified_idp()` reads two values from the SP session: the
+    issuer SimpleSAMLphp verified (`saml:sp:IdP`), and whose metadata was
+    loaded when it did. With one company's metadata loaded, the issuer must be
+    that company's active IdP. With every company's loaded, the entity ID must
+    belong to exactly one company, active or not, and match exactly.
+  - It runs first in `saml_login_complete()`, before any user lookup or
+    auto-create. The learner gate then uses that company. The fallbacks to
+    `?idp=`, the request token and the session company are gone.
+  - Site-level IdPs (company 0) sign no one in.
+  - `adminidp` is read from the verifying IdP.
+  - New `refuse_saml_login()` clears the SP session, so a retry goes back to
+    the IdP instead of replaying the refused assertion. It also writes
+    `auth_iomadsaml2: refused SAML login: <reason>` to the PHP error log
+    (issuer and company, no email address).
+  - New `company_idp_metadata_file()`: a company's own
+    `md5(url)_<id>.idp.xml`, with no fallback.
+- `public/auth/iomadsaml2/config/config.php`:
+  - Each active IdP loads only its own company's file. The glob of every file
+    on disk is gone.
+  - It publishes the metadata scope (the bound company, or 0) and adds the
+    stamp filter last in `authproc.sp`.
+- `public/local/privacient/classes/saml_scope_filter.php` (new): a
+  SimpleSAMLphp filter that copies the scope into the session's persistent auth
+  data while the ACS processes the response. `config.php` requires it by path.
+  It is in `local/privacient` because that folder is mounted into the
+  container; a new file under `auth/iomadsaml2` would need an image rebuild.
+
+**Behaviour changes:**
+- An entity ID registered by two companies (for example two companies on one
+  Azure tenant) works through each company's own ACS URL. It is refused at the
+  old site-wide ACS URL.
+- An IdP whose own metadata file is missing stops working until its SAML
+  settings are re-saved in the console.
+- A learner with an SP session from before the deploy, but no LMS session, is
+  refused once, then signs in normally.
+
+**Deploy:**
+1. Before pulling, run the IdP check in `SECURITY_REVIEW_2026-12-08.md`, step
+   2.4.
+2. `git pull`, then `docker restart lms`. `auth.php` and `config.php` are
+   single-file mounts.
+3. No upgrade, no cache purge and no image rebuild are needed.
+4. Rollback: restore the two files and restart.
+
+**Test:** done locally with real signed responses from three throwaway
+companies, two sharing an entity ID. Four legitimate flows work:
+- IdP-initiated sign-in at the legacy ACS.
+- Sign-in through a company ACS with a shared entity ID.
+- SP-initiated sign-in through `login.php`.
+- The full `portal_sso.php` hand-off.
+
+Seven cross-tenant, spoofed or shared-entity assertions are refused, both
+unsolicited and solicited. After a refusal the next attempt goes back to the
+IdP. Fixtures were deleted afterwards. Applied locally: the mounted files are
+live in the `lms` container.
+
+Found while testing, not fixed: SimpleSAMLphp's `module.php/saml/sp/saml2-acs.php`
+route dies with a PHP fatal (Symfony `ServiceLocator` against Moodle's
+`psr/container`). This predates the fix. It only matters for AuthnRequests
+sent with no company bound; the portal flow uses the company ACS.
+
+---
+
 ## 2026-12-08 — Security: portal sign-in return address; `.env` kept out of the image
 
 **Type:** Security fix (pre-VAPT review, 8 Dec 2026, table 4). No change for
