@@ -27,7 +27,7 @@ use local_iomad\iomad;
 
 defined('MOODLE_INTERNAL') || die();
 
-global $CFG, $iomadsaml2auth, $iomadsaml2config;
+global $CFG, $DB, $iomadsaml2auth, $iomadsaml2config;
 
 // IOMAD
 $companyid = iomad::get_my_companyid(context_system::instance(), false);
@@ -37,25 +37,56 @@ if ($companyid > 0) {
     $postfix = "";
 }
 
+// Which IdP metadata SimpleSAMLphp may check an assertion against.
+//
+// Each IdP row loads only its own company's file. The old loader fell back to
+// any company's file with the same URL hash (every pasted-XML IdP shares
+// md5('xml')), and with no active IdP in scope it loaded every *.idp.xml on
+// disk, orphans included. Either let one tenant's metadata, declaring another
+// tenant's IdP entity ID with its own certificate, verify an assertion that
+// the login gate then credited to the other tenant.
+//
+// $metadatacompanyid records the scope for the login gate (see
+// \local_privacient\saml_scope_filter): the company when only that
+// company's IdPs are loaded, otherwise 0. An ACS with no company bound (the
+// legacy site-wide URL, or a cross-site POST with no session) loads every
+// active IdP, so IdP-initiated sign-in still finds the issuer.
+$metadatacompanyid = 0;
+$idpentities = $iomadsaml2auth->metadataentities;
+if (!empty($idpentities) && $iomadsaml2auth->idpcompanyid > 0) {
+    $metadatacompanyid = (int) $iomadsaml2auth->idpcompanyid;
+} else if (empty($idpentities)) {
+    $idpentities = $DB->get_records('auth_iomadsaml2_idps', ['activeidp' => 1]);
+}
+
 $metadatasources = [];
-foreach ($iomadsaml2auth->metadataentities as $idpentity) {
-    $metadataurlhash = md5($idpentity->metadataurl);
-    $metadatasources[$metadataurlhash] = [
+foreach ($idpentities as $idpentity) {
+    $file = $iomadsaml2auth->company_idp_metadata_file(
+        (string) $idpentity->metadataurl,
+        (int) $idpentity->companyid
+    );
+    if ($file === null) {
+        continue;
+    }
+    $metadatasources[$file] = [
         'type' => 'xml',
-        'file' => $iomadsaml2auth->get_file_idp_metadata_file($idpentity->metadataurl),
+        'file' => $file,
     ];
 }
-// ACS often has no company session. Load one XML per metadata hash so Azure's
-// entity ID is still found instead of METADATANOTFOUND.
-if (empty($metadatasources)) {
-    $dir = $iomadsaml2auth->get_saml2_directory();
-    foreach (glob($dir . '/*.idp.xml') ?: [] as $file) {
-        $hash = preg_replace('/_\d+$/', '', basename($file, '.idp.xml'));
-        $metadatasources[$hash] = [
-            'type' => 'xml',
-            'file' => $file,
-        ];
-    }
+
+// Record the scope during ACS processing, last, after every other filter.
+// Required by path rather than autoloaded: it extends a SimpleSAMLphp class,
+// and a class added since Moodle's class map was cached is not found until
+// caches are purged. Without the filter no session carries a scope and the
+// login gate refuses every SAML sign-in, saying so in the error log.
+$authprocsp = \auth_iomadsaml2\api::authproc_filters_hook();
+$scopefilterfile = $CFG->dirroot . '/local/privacient/classes/saml_scope_filter.php';
+if (is_readable($scopefilterfile)) {
+    require_once($scopefilterfile);
+    $authprocpriority = max(array_merge([99], array_keys($authprocsp))) + 1;
+    $authprocsp[$authprocpriority] = [
+        'class' => \local_privacient\saml_scope_filter::class,
+    ];
 }
 
 $remoteip = getremoteaddr();
@@ -117,7 +148,8 @@ $config = array(
 
     'proxy' => null, // TODO inherit from moodle conf see http://moodle.local/admin/settings.php?section=http for more.
 
-    'authproc.sp' => \auth_iomadsaml2\api::authproc_filters_hook(),
+    'authproc.sp' => $authprocsp,
+    \auth_iomadsaml2\auth::METADATA_SCOPE_CONFIG_KEY => $metadatacompanyid,
 
     // TODO setting for redirect.sign.
 );
