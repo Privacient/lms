@@ -75,9 +75,9 @@ $roleshort = 'privacientws';
 $role = $DB->get_record('role', ['shortname' => $roleshort]);
 if (!$role) {
     $roleid = create_role(
-        'Privacient web service',
+        'CyberUrge web service',
         $roleshort,
-        'Least-privilege account for the Privacient console web-service calls.'
+        'Least-privilege account for the CyberUrge console web-service calls.'
     );
     $role = $DB->get_record('role', ['id' => $roleid], '*', MUST_EXIST);
     cli_writeln("role: created {$roleshort} (id {$role->id})");
@@ -100,7 +100,7 @@ $user = $DB->get_record('user', ['username' => $username, 'mnethostid' => $CFG->
 if (!$user) {
     $new = new stdClass();
     $new->username = $username;
-    $new->firstname = 'Privacient';
+    $new->firstname = 'CyberUrge';
     $new->lastname = 'Web Service';
     $new->email = 'privacient-ws@localhost.invalid';
     $new->auth = 'webservice';   // cannot log in interactively
@@ -160,7 +160,7 @@ $shortname = 'privacient_training';
 $service = $DB->get_record('external_services', ['shortname' => $shortname]);
 if (!$service) {
     $service = new stdClass();
-    $service->name = 'Privacient Training';
+    $service->name = 'CyberUrge Training';
     $service->shortname = $shortname;
     $service->enabled = 1;
     $service->restrictedusers = 1;   // only explicitly authorised users
@@ -233,7 +233,7 @@ if ($existing) {
         $syscontext,
         0,
         '',
-        'Privacient console'
+        'CyberUrge console'
     );
     cli_writeln('token: created');
 }

@@ -137,7 +137,7 @@ echo <<<'CSS'
     margin: 20px auto 0; max-width: 620px; padding: 12px 16px;
     border-radius: 10px; font-size: .92rem;
   }
-  .pv-status.is-progress { background: #e6f4fe; color: #14506e; }
+  .pv-status.is-progress { background: #e0e5ff; color: #0a1c80; }
   .pv-status.is-done { background: #e7f7ee; color: #14532d; }
   .pv-status.is-failed { background: #fef3c7; color: #78350f; }
   .pv-back {
@@ -154,7 +154,7 @@ echo <<<'CSS'
   }
   .pv-seeknotice[hidden] { display: none; }
   /* The same slot, informational: "Welcome back — picking up at 2:31". */
-  .pv-seeknotice.is-info { background: #eef6ff; color: #1e3a5f; border-color: #bfdbfe; }
+  .pv-seeknotice.is-info { background: #f3f4fc; color: #0c185c; border-color: #c5ceff; }
   @media (max-width: 600px) {
     .pv-wrap { padding: 24px 14px 40px; }
     .pv-title { font-size: 1.4rem; }

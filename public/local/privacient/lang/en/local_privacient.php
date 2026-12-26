@@ -1,9 +1,9 @@
 <?php
 defined('MOODLE_INTERNAL') || die();
 
-$string['pluginname'] = 'Privacient console integration';
-$string['progresscallback'] = 'Push training progress to the Privacient console';
-$string['privacy:metadata'] = 'The Privacient console integration plugin does not store any personal data.';
+$string['pluginname'] = 'CyberUrge console integration';
+$string['progresscallback'] = 'Push training progress to the CyberUrge console';
+$string['privacy:metadata'] = 'The CyberUrge console integration plugin does not store any personal data.';
 
 // Video player (play.php).
 $string['watchprogress'] = 'Watched {$a}% — this activity is marked complete once you have watched it through.';

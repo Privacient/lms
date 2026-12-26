@@ -1,6 +1,6 @@
 <?php
 /**
- * Privacient console integration for IOMAD.
+ * CyberUrge console integration for IOMAD.
  *
  * Exposes the one operation IOMAD performs internally but does not publish over
  * its web-service API: deleting a company. The console needs it so that
@@ -10,7 +10,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_privacient';
-$plugin->version   = 2026120801;
+$plugin->version   = 2026122600;
 $plugin->requires  = 2025100600;   // Moodle 5.1
 $plugin->maturity  = MATURITY_STABLE;
-$plugin->release   = '1.23.2';
+$plugin->release   = '1.23.3';

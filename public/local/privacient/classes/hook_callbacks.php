@@ -211,7 +211,14 @@ class hook_callbacks {
             return null;
         }
         try {
-            $attempt = \mod_quiz\quiz_attempt::create($attemptid);
+            // attempt.php has already loaded this attempt, with every question
+            // and its steps. Loading it again would double that work on every
+            // question page. Used only when it is the attempt asked for.
+            $attempt = $GLOBALS['attemptobj'] ?? null;
+            if (!($attempt instanceof \mod_quiz\quiz_attempt)
+                    || (int) $attempt->get_attemptid() !== $attemptid) {
+                $attempt = \mod_quiz\quiz_attempt::create($attemptid);
+            }
             $all = $attempt->get_slots();
             $here = $attempt->get_slots(optional_param('page', 0, PARAM_INT));
         } catch (\Throwable $e) {
@@ -390,7 +397,7 @@ CSS;
 <style>
   :root {
     --pv-ink: #18181b; --pv-muted: #71717a; --pv-line: #e4e4e7;
-    --pv-bg: #fafafa; --pv-brand: #0f766e; --pv-brand-dark: #115e59;
+    --pv-bg: #fafafa; --pv-brand: #0a1c80; --pv-brand-dark: #0c185c;
   }
   body.path-mod-quiz {
     background: var(--pv-bg) !important;
@@ -495,7 +502,7 @@ CSS;
   }
   body.path-mod-quiz .que .answer > div.checked,
   body.path-mod-quiz .que .answer > div.pv-checked {
-    border-color: var(--pv-brand); background: #f0fdfa;
+    border-color: var(--pv-brand); background: #f3f4fc;
     box-shadow: 0 0 0 1px var(--pv-brand) inset;
   }
   body.path-mod-quiz .que .answer > div > .d-flex { align-items: center; margin: 0; }

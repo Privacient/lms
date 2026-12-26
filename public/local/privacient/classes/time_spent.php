@@ -62,9 +62,8 @@ class time_spent {
     /**
      * cmi.total_time, which the package maintains as a running total.
      *
-     * Summed across SCOs but taken at its maximum across attempts: total_time
-     * is cumulative by definition, so adding attempts together would count the
-     * earlier ones twice.
+     * The running total covers one attempt and starts at zero on the next, so
+     * attempts are added together: a retake is more time spent, as for a quiz.
      */
     private static function scorm_seconds(int $courseid, int $userid): ?int {
         global $CFG, $DB;
@@ -79,11 +78,12 @@ class time_spent {
         $known = false;
         foreach ($scorms as $scorm) {
             $scoes = $DB->get_records('scorm_scoes', ['scorm' => $scorm->id], '', 'id');
+            // The same for every SCO in the package, so asked for once. A list,
+            // not a count: numbers can have gaps once an attempt is deleted.
+            $attempts = scorm_get_attempt_count($userid, $scorm, true);
             foreach ($scoes as $sco) {
-                $attempts = scorm_get_attempt_count($userid, $scorm, true);
-                $best = 0;
-                for ($attempt = 1; $attempt <= max(1, (int) $attempts); $attempt++) {
-                    $track = scorm_get_tracks($sco->id, $userid, $attempt);
+                foreach ($attempts as $attempt) {
+                    $track = scorm_get_tracks($sco->id, $userid, (int) $attempt->attemptnumber);
                     if (!$track) {
                         continue;
                     }
@@ -97,10 +97,9 @@ class time_spent {
                     $seconds = self::parse_duration((string) $raw);
                     if ($seconds !== null) {
                         $known = true;
-                        $best = max($best, $seconds);
+                        $total += $seconds;
                     }
                 }
-                $total += $best;
             }
         }
         return $known ? $total : null;
