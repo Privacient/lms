@@ -94,7 +94,7 @@ echo $OUTPUT->header();
   }
   .pvq-badge {
     display: inline-block; padding: 4px 12px; border-radius: 999px;
-    background: #ccfbf1; color: #0f766e; font-size: .72rem; font-weight: 700;
+    background: #e0e5ff; color: #0a1c80; font-size: .72rem; font-weight: 700;
     letter-spacing: .06em; text-transform: uppercase;
   }
   .pvq-title { font-size: 1.6rem; font-weight: 600; letter-spacing: -.01em; margin: 14px 0 8px; }
@@ -113,10 +113,10 @@ echo $OUTPUT->header();
   .pvq-fact dd { margin: 0; font-size: 1.25rem; font-weight: 600; }
   .pvq-btn {
     display: inline-block; padding: 13px 30px; border-radius: 10px;
-    background: #0f766e; color: #fff; font-size: .98rem; font-weight: 600;
+    background: #0a1c80; color: #fff; font-size: .98rem; font-weight: 600;
     border: 0; cursor: pointer; text-decoration: none;
   }
-  .pvq-btn:hover { background: #115e59; color: #fff; text-decoration: none; }
+  .pvq-btn:hover { background: #0c185c; color: #fff; text-decoration: none; }
   .pvq-note { margin: 16px 0 0; font-size: .85rem; color: #71717a; }
   .pvq-result {
     display: flex; align-items: center; justify-content: center; gap: 10px;

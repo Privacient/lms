@@ -6,6 +6,94 @@ changed, why, the files touched, and anything that must be run to deploy it.
 
 ---
 
+## 2026-12-26 — Time spent now counts every attempt of a course package
+
+**Type:** Bug fix. Changes the "time spent" sent to the console.
+
+**Why:** `time_spent::scorm_seconds` turned the list of attempts into a number,
+which is always 1. Only the first attempt was read, so a learner who left early
+and finished on a second attempt was shown with the first attempt's time only.
+
+**What changed:** `public/local/privacient/classes/time_spent.php` goes through
+the attempts the learner really has and adds their times together. Each attempt
+starts from zero in Moodle, so nothing is counted twice, and it now matches how
+quiz time is counted.
+
+**Deploy:** code only. No version bump and no upgrade. Times already sent to the
+console stay as they are; only modules completed from now on are affected.
+
+**Test:** not run in a real LMS yet. Take a SCORM course twice, complete the
+second attempt, and check the console shows both times added together.
+
+---
+
+## 2026-12-26 — Fewer repeated reads on quiz pages and after SCORM modules
+
+**Type:** Performance only. Nothing is cached between requests, and no result
+shown to a learner or sent to the console changes.
+
+**Why:** two places read the same data more than once within one request.
+
+**What changed:**
+- `public/local/privacient/classes/hook_callbacks.php`
+  (`quiz_attempt_position`): the question header loaded the whole quiz attempt,
+  with every question and step, although `mod/quiz/attempt.php` had just loaded
+  it. It now uses the attempt already on the page, and loads one only if that
+  is missing or is a different attempt.
+- `public/local/privacient/classes/time_spent.php` (`scorm_seconds`): the list
+  of attempts was read once per SCO. It is the same for the whole package, so
+  it is read once per package.
+
+**Deploy:** code only. No version bump and no upgrade.
+
+**Test:** old and new classes were run side by side with stand-ins for Moodle:
+same results in every case. Not yet run in a real LMS. After deploying, open a
+quiz with several pages and check the "question x of y" header on each page.
+
+---
+
+## 2026-12-26 — Rebrand: CyberUrge name, icon and default colour
+
+**Type:** Visible text and colours only. No change to sign-in, completion,
+web services or stored data.
+
+**Why:** the product is now called CyberUrge. The LMS still showed the old
+name in its admin pages, the old browser-tab icon to learners, and teal or sky
+blue where a company has no brand colour of its own.
+
+**What changed:**
+- `public/local/privacient/lang/en/local_privacient.php`, `db/settings.php`:
+  the plugin and its settings page are called "CyberUrge console".
+- `public/local/privacient/classes/external/publish_questionnaire.php`: the
+  note on new question categories. Existing categories keep the old note.
+- `scripts/privacient-ws-setup.php`: display names for the web-service role,
+  user, service and token. An installation that already ran it keeps its names.
+- `public/local/privacient/pix/favicon.png`: the CyberUrge icon, still
+  256 x 256.
+- `classes/branding.php` (`DEFAULT_COLOUR`), `classes/hook_callbacks.php`,
+  `quiz.php`, `play.php`: CyberUrge navy `#0a1c80` and its tints. A company's
+  own colour still wins on the video slate. Right, wrong and warning colours
+  are unchanged.
+- `version.php`: 1.23.3.
+
+**Kept on purpose:** the component name `local_privacient`, its folder and
+functions, the service `privacient_training`, the user `privacient_ws`, the
+`X-Privacient-*` headers and the `PrivacientApp` user-agent tag. Other systems
+match on them.
+
+**Deploy:** version bump, so run the CLI upgrade
+(`php admin/cli/upgrade.php --non-interactive`), then
+`php admin/cli/purge_caches.php`. The purge clears the cached icon address,
+language strings and per-company branding. Also check the site name, support
+name and support email in Site administration: they are database settings and
+may still show the old name.
+
+**Test:** the changed files were checked with a PHP parser only. Not run in
+Moodle: the local LMS was not running. After the upgrade, open a video, a
+questionnaire and a SCORM package as a learner.
+
+---
+
 ## 2026-12-09 — Security: SAML sign-in trusts the IdP that signed, not the one the browser picked
 
 **Type:** Security fix (pre-VAPT review, 8 Dec 2026, item #7, High). No change

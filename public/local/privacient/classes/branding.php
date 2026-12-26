@@ -28,7 +28,7 @@ class branding {
     private const FAILURE_TTL = 60;
 
     /** The product's own colour, used when a company has not chosen one. */
-    public const DEFAULT_COLOUR = '#1ea0f1';
+    public const DEFAULT_COLOUR = '#0a1c80';
 
     /** Decoded logos larger than this are ignored rather than inlined. */
     private const MAX_LOGO_BYTES = 1536 * 1024;

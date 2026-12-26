@@ -2,7 +2,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 if ($hassiteconfig) {
-    $settings = new admin_settingpage('local_privacient', 'Privacient console');
+    $settings = new admin_settingpage('local_privacient', 'CyberUrge console');
 
     $settings->add(new admin_setting_configtext(
         'local_privacient/callbackurl',

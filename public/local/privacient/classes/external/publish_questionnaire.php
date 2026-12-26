@@ -319,7 +319,7 @@ class publish_questionnaire extends external_api {
         $category = new \stdClass();
         $category->name = $name;
         $category->contextid = $context->id;
-        $category->info = 'Created by Privacient from a questionnaire.';
+        $category->info = 'Created by CyberUrge from a questionnaire.';
         $category->infoformat = FORMAT_HTML;
         $category->stamp = make_unique_id_code();
         $category->parent = 0;
